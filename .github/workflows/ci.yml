@@ -59,6 +59,13 @@ jobs:
             bot/dave
             bot/vosk
           key: cgo-libs-${{ hashFiles('bot/Makefile') }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ hashFiles('bot/go.sum') }}
+          restore-keys: go-
       - run: make build
       - run: make test
 
@@ -74,5 +81,12 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           working_directory: web
+      - id: pnpm
+        run: echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: pnpm-
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
