@@ -22,7 +22,7 @@
     "@iconify-json/fa6-brands": "^1.2.6",
     "@iconify-json/fa6-solid": "^1.2.4",
     "@iconify/tailwind4": "^1.2.3",
-    "typescript": "^7.1.0-dev.20261202.1"
+    "typescript": "^7.1.1-rc"
   },
   "packageManager": "pnpm@12.29.0"
 }
