@@ -10,12 +10,7 @@ func open(t *testing.T) {
 	if err := Open(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if sqlDB, err := db.DB(); err == nil {
-			sqlDB.Close()
-		}
-		db = nil
-	})
+	t.Cleanup(Close)
 }
 
 func TestFlushQueryRollup(t *testing.T) {
@@ -45,13 +40,13 @@ func TestFlushQueryRollup(t *testing.T) {
 		t.Fatalf("step %d recv %v", q.Step, recv)
 	}
 
-	rollup(base, base+Coarse)
+	rollup(Fine, Coarse, base, base+Coarse)
 	var v int64
 	db.Raw(`SELECT value FROM series WHERE res = ? AND name = ? AND ts = ?`, Coarse, "msg_recv", base).Scan(&v)
 	if v != 9 {
 		t.Fatalf("rolled up %d, want 9", v)
 	}
-	rollup(base, base+Coarse)
+	rollup(Fine, Coarse, base, base+Coarse)
 	db.Raw(`SELECT value FROM series WHERE res = ? AND name = ? AND ts = ?`, Coarse, "msg_recv", base).Scan(&v)
 	if v != 9 {
 		t.Fatalf("rollup not idempotent: %d", v)
@@ -105,5 +100,83 @@ func TestObserveBucket(t *testing.T) {
 	Observe(LatGen, 30*time.Millisecond)
 	if hists[LatGen][5].Swap(0) != 1 {
 		t.Fatal("30ms not in (20, 50] bucket")
+	}
+}
+
+func TestHourlyTierAndTopGuildEdges(t *testing.T) {
+	open(t)
+	now := time.Now()
+	day := now.Unix() - now.Unix()%Day - 2*Day
+	for i := range int64(4) {
+		wdb.Exec(`INSERT INTO series (res, name, ts, value) VALUES (?, 'msg_recv', ?, 5)`, Coarse, day+i*Coarse)
+	}
+	rollup(Coarse, Hourly, day, day+Hourly)
+	var v int64
+	db.Raw(`SELECT value FROM series WHERE res = ? AND name = 'msg_recv' AND ts = ?`, Hourly, day).Scan(&v)
+	if v != 20 {
+		t.Fatalf("hourly %d, want 20", v)
+	}
+
+	q, err := NewQuery("messages", "", "", now.Unix()-30*Day, now.Unix(), 0, now)
+	if err != nil || q.Res != Hourly || q.Step%Hourly != 0 || !q.Valid() {
+		t.Fatalf("30d query %+v %v", q, err)
+	}
+
+	GuildInc("g", GuildRecv)
+	flushGuilds(day + 23*Hourly)
+	GuildInc("g", GuildRecv)
+	GuildInc("g", GuildRecv)
+	flushGuilds(day + Day + Hourly)
+	cases := []struct {
+		from, to int64
+		want     int64
+	}{
+		{day, day + 2*Day, 3},
+		{day + 12*Hourly, day + Day + 2*Hourly, 3},
+		{day + Day, day + 2*Day, 2},
+		{day + 23*Hourly + Coarse, day + Day + Hourly, 0},
+	}
+	for _, c := range cases {
+		rows, err := queryTopGuilds(Query{From: c.from, To: c.to})
+		var got int64
+		if len(rows) > 0 {
+			got = rows[0].Recv
+		}
+		if err != nil || got != c.want {
+			t.Errorf("[%d, %d): recv %d (%v), want %d", c.from-day, c.to-day, got, err, c.want)
+		}
+	}
+}
+
+func TestMaintainCatchesUpSkippedWindows(t *testing.T) {
+	open(t)
+	now := time.Now().Unix()
+	base := now - now%Hourly - Hourly
+	rolled[0].Store(base)
+	rolled[1].Store(base)
+	t.Cleanup(func() { rolled[0].Store(0); rolled[1].Store(0) })
+	for i := range int64(3) {
+		Inc(MsgRecv)
+		flush(base + i*Coarse)
+	}
+	maintain(base + 3*Coarse + Fine)
+	var n int64
+	db.Raw(`SELECT count(*) FROM series WHERE res = ? AND name = 'msg_recv' AND ts >= ?`, Coarse, base).Scan(&n)
+	if n != 3 || rolled[0].Load() != base+3*Coarse {
+		t.Fatalf("rolled %d windows up to %d", n, rolled[0].Load()-base)
+	}
+}
+
+func TestNewQueryIsValidForPeers(t *testing.T) {
+	now := time.Now()
+	for _, chart := range []struct{ name, kind, by string }{
+		{"messages", "", ""}, {"latency", "gen", ""}, {"guild-events", "", ""}, {"top-guilds", "", "recv"},
+	} {
+		for _, r := range []int64{3600, Day, 3 * Day, 7 * Day, 30 * Day, 90 * Day} {
+			q, err := NewQuery(chart.name, chart.kind, chart.by, now.Unix()-r, now.Unix(), 0, now)
+			if err != nil || !q.Valid() {
+				t.Errorf("%s over %ds: %+v valid=%v err=%v", chart.name, r, q, q.Valid(), err)
+			}
+		}
 	}
 }

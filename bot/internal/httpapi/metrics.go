@@ -68,7 +68,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) nodeMetrics(w http.ResponseWriter, r *http.Request) {
 	var q metrics.Query
-	if err := json.Unmarshal([]byte(r.URL.Query().Get("q")), &q); err != nil || q.Step <= 0 {
+	if err := json.Unmarshal([]byte(r.URL.Query().Get("q")), &q); err != nil || !q.Valid() {
 		http.Error(w, "bad query", http.StatusBadRequest)
 		return
 	}

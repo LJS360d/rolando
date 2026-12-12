@@ -46,4 +46,16 @@ func TestMetricsEndpoint(t *testing.T) {
 	if code, body = get(fmt.Sprintf("/api/admin/metrics/guild-events?from=%d&to=%d", now-7*86400, now)); code != 200 || len(body["days"].([]any)) < 7 {
 		t.Fatalf("guild-events %d %v", code, body)
 	}
+
+	for _, chart := range []string{"top-guilds", "latency", "messages"} {
+		q, err := metrics.NewQuery(chart, "gen", "recv", now-90*86400, now, 0, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		s.nodeMetrics(w, httptest.NewRequest("GET", "/node/metrics?"+encodeQuery(q), nil))
+		if w.Code != 200 {
+			t.Fatalf("peer %s 90d: %d %s", chart, w.Code, w.Body)
+		}
+	}
 }

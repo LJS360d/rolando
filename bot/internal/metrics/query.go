@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -44,8 +45,9 @@ type Query struct {
 	Res   int64  `json:"res"`
 }
 
-// NewQuery picks the resolution (10s while it's kept, else 5min) and a
-// step giving at most MaxPoints buckets; since narrows From for polling.
+// NewQuery picks the resolution (10s while it's kept, else 5min, or hourly
+// once the step allows) and a step giving at most MaxPoints buckets; since
+// narrows From for polling.
 func NewQuery(chart, kind, by string, from, to, since int64, now time.Time) (Query, error) {
 	q := Query{Chart: chart, Kind: kind, By: by}
 	switch chart {
@@ -76,8 +78,14 @@ func NewQuery(chart, kind, by string, from, to, since int64, now time.Time) (Que
 	}
 	n := (to - from + q.Res - 1) / q.Res
 	q.Step = q.Res * max(1, (n+MaxPoints-1)/MaxPoints)
-	if chart == "guild-events" {
-		q.Step = 86400
+	if q.Res == Coarse && q.Step >= Hourly {
+		q.Res, q.Step = Hourly, (q.Step+Hourly-1)/Hourly*Hourly
+	}
+	switch chart {
+	case "guild-events":
+		q.Step = Day
+	case "top-guilds":
+		q.Res, q.Step = Coarse, Coarse
 	}
 	q.From = from - from%q.Step
 	q.To = to - to%q.Step + q.Step
@@ -104,15 +112,93 @@ type Result struct {
 	Guilds []GuildCount               `json:"guilds,omitempty"`
 }
 
-// resFilter reads the coarse rows where they exist and the fine ones for
-// the window not rolled up yet.
-func resFilter(q Query) (string, []any) {
-	if q.Res == Fine {
-		return "res = ?", []any{Fine}
+// Valid reports whether a query (as received from a peer) has a known
+// resolution and stays within MaxPoints; top-guilds has no points, only a
+// 5min-aligned range.
+func (q Query) Valid() bool {
+	if q.Chart == "top-guilds" {
+		return q.Res == Coarse && q.Step == Coarse && q.To > q.From
+	}
+	return (q.Res == Fine || q.Res == Coarse || q.Res == Hourly) && q.Step >= q.Res && q.Step%q.Res == 0 &&
+		q.To > q.From && (q.To-q.From)/q.Step <= MaxPoints+2
+}
+
+// rolledTo is where tier i's rollups end; before Run tracks it, assume up to date.
+func rolledTo(i int, res int64) int64 {
+	if t := rolled[i].Load(); t > 0 {
+		return t
 	}
 	now := time.Now().Unix()
-	cw := now - now%Coarse
-	return "((res = ? AND ts < ?) OR (res = ? AND ts >= ?))", []any{Coarse, cw, Fine, cw}
+	return now - now%res
+}
+
+// resFilter reads q.Res rows where they exist and the finer tiers for the
+// tail not rolled up yet.
+func resFilter(q Query) (string, []any) {
+	switch q.Res {
+	case Fine:
+		return "res = ?", []any{Fine}
+	case Coarse:
+		cw := rolledTo(0, Coarse)
+		return "((res = ? AND ts < ?) OR (res = ? AND ts >= ?))", []any{Coarse, cw, Fine, cw}
+	}
+	cw, h := rolledTo(0, Coarse), rolledTo(1, Hourly)
+	return "((res = ? AND ts < ?) OR (res = ? AND ts >= ? AND ts < ?) OR (res = ? AND ts >= ?))",
+		[]any{Hourly, h, Coarse, h, cw, Fine, cw}
+}
+
+// queryTopGuilds sums whole days from guild_days and the partial-day edges from
+// the 5min rows; past their retention the edges round out to whole days.
+func queryTopGuilds(q Query) ([]GuildCount, error) {
+	from, to := q.From, q.To
+	now := time.Now().Unix()
+	lo, hi := (from+Day-1)/Day*Day, to-to%Day
+	if from < now-GuildFineTTL {
+		lo = from - from%Day
+	}
+	type part struct {
+		table, col string
+		from, to   int64
+	}
+	parts := []part{{"guild_counts", "ts", from, to}}
+	if lo < hi {
+		parts = []part{{"guild_days", "day", lo, hi}, {"guild_counts", "ts", from, lo}, {"guild_counts", "ts", hi, to}}
+	}
+	var branches []string
+	var args []any
+	for _, p := range parts {
+		if p.from < p.to {
+			branches = append(branches, `SELECT guild_id, recv, replies, commands FROM `+p.table+` WHERE `+p.col+` >= ? AND `+p.col+` < ?`)
+			args = append(args, p.from, p.to)
+		}
+	}
+	if len(branches) == 0 {
+		return nil, nil
+	}
+	src := branches[0]
+	if len(branches) > 1 {
+		src = strings.Join(branches, " UNION ALL ")
+	}
+	var rows []GuildCount
+	err := db.Raw(`SELECT guild_id, sum(recv) AS recv, sum(replies) AS replies, sum(commands) AS commands FROM (`+src+`) GROUP BY guild_id`, args...).Scan(&rows).Error
+	return rows, err
+}
+
+type pendingGuild struct {
+	id string
+	c  guildCounts
+}
+
+// pendingGuilds copies the counts not flushed yet, so merging them doesn't
+// hold the recorder's lock.
+func pendingGuilds() []pendingGuild {
+	mu.Lock()
+	defer mu.Unlock()
+	out := make([]pendingGuild, 0, len(guilds))
+	for id, c := range guilds {
+		out = append(out, pendingGuild{id, *c})
+	}
+	return out
 }
 
 func Local(q Query) (Result, error) {
@@ -143,32 +229,26 @@ func Local(q Query) (Result, error) {
 			q.From, q.To, maxEvents).Scan(&r.Events).Error
 		return r, err
 	case "top-guilds":
-		var rows []GuildCount
-		err := db.Raw(`SELECT guild_id, sum(recv) AS recv, sum(replies) AS replies, sum(commands) AS commands
-			FROM guild_counts WHERE ts >= ? AND ts < ? GROUP BY guild_id`, q.From-q.From%Coarse, q.To).Scan(&rows).Error
+		rows, err := queryTopGuilds(q)
 		if err != nil {
 			return r, err
 		}
-		byID := map[string]int{}
-		for i, g := range rows {
-			byID[g.GuildID] = i
-		}
-		mu.Lock()
-		pending := guilds
-		if now := time.Now().Unix(); q.To <= now-now%Coarse {
-			pending = nil
-		}
-		for id, c := range pending {
-			i, ok := byID[id]
-			if !ok {
-				i = len(rows)
-				rows = append(rows, GuildCount{GuildID: id})
+		if now := time.Now().Unix(); q.To > now-now%Coarse {
+			byID := make(map[string]int, len(rows))
+			for i, g := range rows {
+				byID[g.GuildID] = i
 			}
-			rows[i].Recv += c[GuildRecv]
-			rows[i].Replies += c[GuildReplies]
-			rows[i].Commands += c[GuildCommands]
+			for _, p := range pendingGuilds() {
+				i, ok := byID[p.id]
+				if !ok {
+					i = len(rows)
+					rows = append(rows, GuildCount{GuildID: p.id})
+				}
+				rows[i].Recv += p.c[GuildRecv]
+				rows[i].Replies += p.c[GuildReplies]
+				rows[i].Commands += p.c[GuildCommands]
+			}
 		}
-		mu.Unlock()
 		r.Guilds = top(rows, q.By)
 		return r, nil
 	}
