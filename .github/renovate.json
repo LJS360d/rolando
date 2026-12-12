@@ -45,6 +45,7 @@
       "description": "Batch non-major Go updates",
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "patch"],
+      "matchDepTypes": ["require", "indirect"],
       "matchPackageNames": ["!github.com/disgoorg/**"],
       "groupName": "go deps (non-major)"
     },
@@ -72,8 +73,18 @@
       "groupName": "toolchain & images"
     },
     {
-      "description": "pnpm is pinned in both web/mise.toml and web/package.json packageManager (the Dockerfile installs that one); bump them in one PR",
-      "matchPackageNames": ["pnpm"],
+      "description": "Go is pinned in bot/mise.toml, the go.mod directive and the golang base image; bump them in one PR. matchDepNames, not matchPackageNames: mise's go resolves to packageName golang/go",
+      "matchDepNames": ["go", "golang"],
+      "groupName": "go toolchain"
+    },
+    {
+      "description": "Node is pinned in web/mise.toml and the web build base image; bump them in one PR",
+      "matchDepNames": ["node"],
+      "groupName": "node"
+    },
+    {
+      "description": "pnpm is pinned in both web/mise.toml and web/package.json packageManager (the Dockerfile installs that one); bump them in one PR. matchDepNames: mise's pnpm has a different packageName",
+      "matchDepNames": ["pnpm"],
       "groupName": "pnpm"
     }
   ]
