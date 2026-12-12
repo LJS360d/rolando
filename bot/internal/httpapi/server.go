@@ -68,6 +68,7 @@ func serve(addr string, h http.Handler) error {
 
 func (s *Server) public() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /api/bot", s.bot)
 	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, getSession(r)) })
 	mux.HandleFunc("GET /api/auth/login", s.login)

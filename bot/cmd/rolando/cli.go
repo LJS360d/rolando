@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"rolando/internal/cluster"
 	"rolando/internal/config"
@@ -19,7 +22,8 @@ import (
 const usage = `usage:
   rolando                          run the bot
   rolando migrate split-db [path]  split the legacy single rolando.db into data/guilds/<id>/guild.db
-  rolando rebalance                move guild dirs this node no longer owns to REBALANCE_DEST`
+  rolando rebalance                move guild dirs this node no longer owns to REBALANCE_DEST
+  rolando healthcheck              exit 0 if this container's API answers /api/health`
 
 func runSubcommand(args []string) {
 	var err error
@@ -32,6 +36,8 @@ func runSubcommand(args []string) {
 		err = splitDB(path)
 	case args[0] == "rebalance":
 		err = rebalance()
+	case args[0] == "healthcheck":
+		err = healthcheck()
 	default:
 		fmt.Println(usage)
 		os.Exit(2)
@@ -130,5 +136,29 @@ func rebalance() error {
 		moved++
 	}
 	logger.Infof("moved %d guilds", moved)
+	return nil
+}
+
+// healthcheck backs the image's HEALTHCHECK (no curl in the runtime image).
+func healthcheck() error {
+	if !config.RunHttpServer {
+		return nil
+	}
+	host, port, err := net.SplitHostPort(config.ServerAddress)
+	if err != nil {
+		return err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	client := http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get("http://" + net.JoinHostPort(host, port) + "/api/health")
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("health: %s", res.Status)
+	}
 	return nil
 }
