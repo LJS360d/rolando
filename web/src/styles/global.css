@@ -26,3 +26,6 @@
 
 .uplot .u-select { background: rgb(255 255 255 / 0.1); }
 .uplot .u-legend { @apply text-sm text-neutral-300; }
+/* hover values are sized for the widest case ("12,345 /min", "2026-12-12 14:05") so the legend doesn't reflow while the cursor moves */
+.uplot .u-legend .u-value { min-width: 11ch; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.uplot .u-legend .u-series:first-child .u-value { min-width: 17ch; }
