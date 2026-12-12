@@ -33,7 +33,6 @@ type Spec = {
   unit: string;
   lines: { key: SeriesKey; label: string; color?: string }[];
   divisor: (step: number) => number;
-  stacked?: boolean;
   stepped?: boolean;
   extra?: Record<string, string>;
   actions?: ComponentChildren;
@@ -46,22 +45,17 @@ function TimeChart(spec: Spec) {
   const { data, error, loading } = useSeries(spec.chart, visible, spec.extra, zoomed);
   const v = view.value;
   const xRange: [number, number] = zoomed ?? [v.from, v.to];
-  const raw = useRef<(number | null)[][]>([]);
 
   const plotted = useMemo(() => {
     if (!data) return undefined;
     const n = data.ts.length;
     const div = spec.divisor(data.step || 1);
     const ys = spec.lines.map((l) => rate(data.series[l.key], n, div));
-    raw.current = ys;
-    if (!spec.stacked) return [data.ts, ...ys] as uPlot.AlignedData;
-    const acc = Array<number>(n).fill(0);
-    return [data.ts, ...ys.map((y) => y.map((x, i) => (acc[i] += x ?? 0)))] as uPlot.AlignedData;
+    return [data.ts, ...ys] as uPlot.AlignedData;
   }, [data]);
 
   const opts = useMemo((): Omit<uPlot.Options, "width" | "height"> => {
-    const fmt = (_u: uPlot, v: number | null, si: number, idx: number | null) =>
-      idx == null ? "–" : `${fmtNum(spec.stacked ? raw.current[si - 1]?.[idx] : v)}${spec.unit}`;
+    const fmt = (_u: uPlot, v: number | null, _si: number, idx: number | null) => (idx == null ? "–" : `${fmtNum(v)}${spec.unit}`);
     return {
       scales: { y: { range: yFrom0 } },
       axes: [axis(), axis({ size: 56, values: (_u, vs) => vs.map((x) => fmtNum(x)) })],
@@ -71,13 +65,11 @@ function TimeChart(spec: Spec) {
           label: l.label,
           stroke: l.color ?? palette[i],
           width: 2,
-          fill: spec.stacked ? `${l.color ?? palette[i]}66` : undefined,
-          paths: spec.stepped || spec.stacked ? uPlot.paths.stepped!({ align: 1 }) : undefined,
+          paths: spec.stepped ? uPlot.paths.stepped!({ align: 1 }) : undefined,
           points: { show: false },
           value: fmt,
         })),
       ],
-      bands: spec.stacked ? spec.lines.slice(1).map((_, i) => ({ series: [i + 2, i + 1] as [number, number] })) : undefined,
     };
   }, []);
 
@@ -106,7 +98,7 @@ export const MessagesChart = () => (
 );
 
 export const RepliesChart = () => (
-  <TimeChart chart="replies" title="Replies" icon="icon-[fa6-solid--reply]" unit=" /s" divisor={perSec} stacked
+  <TimeChart chart="replies" title="Replies" icon="icon-[fa6-solid--reply]" unit=" /s" divisor={perSec}
     lines={[{ key: "sent", label: "Replies sent", color: status.ok }, { key: "empty", label: "Empty generation", color: status.info }, { key: "gen_error", label: "Generation error", color: status.error }, { key: "send_error", label: "Send error", color: status.warn }]} />
 );
 
