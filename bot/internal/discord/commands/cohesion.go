@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/disgoorg/disgo/bot"
@@ -10,7 +11,7 @@ import (
 )
 
 // implementation of /cohesion command
-func (h *SlashCommandsHandler) cohesionCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) cohesionCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	ctx := context.Background()
 	options := i.SlashCommandInteractionData().Options
 	var cohesion *int
@@ -31,11 +32,11 @@ func (h *SlashCommandsHandler) cohesionCommand(s *bot.Client, i *events.Applicat
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
+		return fmt.Errorf("get chain config: %w", err)
 	}
 	if cohesion != nil {
 		if !h.checkAdmin(i, "You are not authorized to change the cohesion value.") {
-			return
+			return nil
 		}
 		if _, err := h.ChainsService.UpdateChainMeta(ctx, chainDoc.ID, map[string]interface{}{"n_gram_size": *cohesion}); err != nil {
 			s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
@@ -45,19 +46,18 @@ func (h *SlashCommandsHandler) cohesionCommand(s *bot.Client, i *events.Applicat
 					Flags:   discord.MessageFlagEphemeral,
 				},
 			})
-			return
+			return fmt.Errorf("update chain meta: %w", err)
 		}
 
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "Set cohesion value to `" + strconv.Itoa(*cohesion) + "`",
 			},
 		})
-		return
 	}
 
-	s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+	return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 		Type: discord.InteractionResponseTypeCreateMessage,
 		Data: discord.MessageCreate{
 			Content: "Current cohesion value is `" + strconv.Itoa(chainDoc.NGramSize) + "`",

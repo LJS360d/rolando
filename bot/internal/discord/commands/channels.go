@@ -37,9 +37,9 @@ func channelLines(client *bot.Client, guildID snowflake.ID) []string {
 }
 
 // implementation of /channels command
-func (h *SlashCommandsHandler) channelsCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) channelsCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	content, components := pager.Render(s, "channels", *i.GuildID(), 0)
-	s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+	return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 		Type: discord.InteractionResponseTypeCreateMessage,
 		Data: discord.NewMessageCreate().WithContent(content).WithComponents(components...),
 	})

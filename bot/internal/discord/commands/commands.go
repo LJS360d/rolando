@@ -1,9 +1,12 @@
 package commands
 
 import (
+	"fmt"
 	"rolando/internal/config"
 	"rolando/internal/discord/services"
 	"rolando/internal/logger"
+	"rolando/internal/metrics"
+	"runtime/debug"
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
@@ -19,7 +22,7 @@ type SlashCommandsHandler struct {
 	Global        []discord.ApplicationCommandCreate
 }
 
-type SlashCommandHandler func(client *bot.Client, event *events.ApplicationCommandInteractionCreate)
+type SlashCommandHandler func(client *bot.Client, event *events.ApplicationCommandInteractionCreate) error
 
 type SlashCommand struct {
 	Command  discord.ApplicationCommandCreate
@@ -425,7 +428,25 @@ func (h *SlashCommandsHandler) OnSlashCommandInteraction(event *events.Applicati
 	startTime := time.Now()
 	logger.Infof("from '%s' in '%s': /%s", who, where, commandName)
 	if handler, exists := h.Commands[commandName]; exists {
-		handler(h.Client, event) // Call the function bound to this command
+		run := func() (err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Errorf("/%s panicked: %v\n%s", commandName, r, debug.Stack())
+					err = fmt.Errorf("panic: %v", r)
+				}
+			}()
+			return handler(h.Client, event)
+		}
+		err := run()
+		metrics.Since(metrics.LatCmd, startTime)
+		metrics.Inc(metrics.Commands)
+		if id := event.GuildID(); id != nil {
+			metrics.GuildInc(id.String(), metrics.GuildCommands)
+		}
+		if err != nil {
+			metrics.Inc(metrics.CommandErrors)
+			logger.Errorf("/%s from '%s' in '%s' failed: %v", commandName, who, where, err)
+		}
 	}
 	logger.Infof("/%s handler from '%s' in '%s' done in %s", commandName, who, where, time.Since(startTime).Round(time.Millisecond))
 }

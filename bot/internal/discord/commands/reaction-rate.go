@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/disgoorg/disgo/bot"
@@ -10,7 +11,7 @@ import (
 )
 
 // implementation of /reactionrate command
-func (h *SlashCommandsHandler) reactionRateCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) reactionRateCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	ctx := context.Background()
 	options := i.SlashCommandInteractionData().Options
 	var rate *int
@@ -31,22 +32,21 @@ func (h *SlashCommandsHandler) reactionRateCommand(s *bot.Client, i *events.Appl
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
+		return fmt.Errorf("get chain config: %w", err)
 	}
 	var ratePercent float64
 	if rate != nil && *rate < 0 {
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "The reaction rate cannot be negative.",
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
 	}
 	if rate != nil {
 		if !h.checkAdmin(i, "You are not authorized to change the reaction rate.") {
-			return
+			return nil
 		}
 		if _, err := h.ChainsService.UpdateChainMeta(ctx, chainDoc.ID, map[string]interface{}{"reaction_rate": *rate}); err != nil {
 			s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
@@ -56,20 +56,19 @@ func (h *SlashCommandsHandler) reactionRateCommand(s *bot.Client, i *events.Appl
 					Flags:   discord.MessageFlagEphemeral,
 				},
 			})
-			return
+			return fmt.Errorf("update chain meta: %w", err)
 		}
 		if *rate == 0 {
 			ratePercent = 0
 		} else {
 			ratePercent = float64(1 / float64(*rate) * 100)
 		}
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "Set reaction rate to `" + strconv.Itoa(*rate) + "` (" + strconv.FormatFloat(ratePercent, 'f', 2, 64) + "%)",
 			},
 		})
-		return
 	}
 
 	if chainDoc.ReactionRate == 0 {
@@ -77,7 +76,7 @@ func (h *SlashCommandsHandler) reactionRateCommand(s *bot.Client, i *events.Appl
 	} else {
 		ratePercent = float64(1 / float64(chainDoc.ReactionRate) * 100)
 	}
-	s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+	return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 		Type: discord.InteractionResponseTypeCreateMessage,
 		Data: discord.MessageCreate{
 			Content: "Current reaction rate is `" + strconv.Itoa(chainDoc.ReactionRate) + "` (" + strconv.FormatFloat(ratePercent, 'f', 2, 64) + "%)",

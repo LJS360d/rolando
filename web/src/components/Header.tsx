@@ -15,6 +15,7 @@ export default function Header() {
         {data?.o && (
           <>
             <a class={link} href="/admin" title="Admin"><span class="icon-[fa6-solid--shield-halved]" /><span class="hidden sm:inline">Admin</span></a>
+            <a class={link} href="/admin/analytics" title="Analytics"><span class="icon-[fa6-solid--chart-line]" /><span class="hidden sm:inline">Analytics</span></a>
             <a class={link} href="/admin/broadcast" title="Broadcast"><span class="icon-[fa6-solid--bullhorn]" /><span class="hidden sm:inline">Broadcast</span></a>
           </>
         )}

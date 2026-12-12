@@ -78,6 +78,7 @@ func (s *Server) public() http.Handler {
 	mux.HandleFunc("POST /api/admin/broadcast", s.broadcast)
 	mux.HandleFunc("POST /api/admin/batch", s.batch)
 	mux.HandleFunc("POST /api/admin/batch/cancel", s.cancelBatch)
+	mux.HandleFunc("GET /api/admin/metrics/{chart}", s.metrics)
 	mux.Handle("/api/guilds/{id}/", s.routeGuild(s.guildRoutes()))
 	return jsonOnly(mux)
 }

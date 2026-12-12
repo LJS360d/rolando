@@ -7,8 +7,10 @@ import (
 	"rolando/internal/data"
 	"rolando/internal/discord/helpers"
 	"rolando/internal/logger"
+	"rolando/internal/metrics"
 	"rolando/internal/utils"
 	"slices"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
@@ -21,6 +23,7 @@ func (h *MessageHandler) OnMessageCreate(e *events.MessageCreate) {
 	if e.GuildID == nil {
 		return // Skip DMs
 	}
+	start := time.Now()
 
 	m := e.Message
 	if m.Author.Bot {
@@ -38,6 +41,8 @@ func (h *MessageHandler) OnMessageCreate(e *events.MessageCreate) {
 	if !ok || !helpers.HasGuildTextChannelAccess(h.Client, h.Client.ID(), channel) {
 		return
 	}
+	metrics.Inc(metrics.MsgRecv)
+	metrics.GuildInc(guild.ID.String(), metrics.GuildRecv)
 
 	// 3. Concurrent Chain State Update (Non-Blocking)
 	// Update chain state for content and attachments concurrently with other operations.
@@ -62,7 +67,10 @@ func (h *MessageHandler) OnMessageCreate(e *events.MessageCreate) {
 		}
 
 		if len(messages) > 0 {
-			if err := h.ChainsService.UpdateChainState(context.Background(), guild.ID.String(), messages); err != nil {
+			if err := h.ChainsService.StoreMessages(guild.ID.String(), messages, func() {
+				metrics.Since(metrics.LatStored, start)
+				metrics.Add(metrics.MsgStored, int64(len(messages)))
+			}); err != nil {
 				logger.Errorf("Failed to update chain state in '%s': %v", guild.Name, err)
 			}
 		}
@@ -88,7 +96,7 @@ func (h *MessageHandler) OnMessageCreate(e *events.MessageCreate) {
 
 // handleReply sends a message in reply to a mention.
 func (h *MessageHandler) handleReply(m discord.Message, chainId string) {
-	message, err := h.getMessage(chainId)
+	message, err := h.generate(chainId)
 	if err != nil {
 		logger.Errorf("Failed to generate text for mention reply in '%s': %v", m.GuildID, err)
 		return
@@ -110,13 +118,12 @@ func (h *MessageHandler) handleReply(m discord.Message, chainId string) {
 
 // handleRandomMessage sends a non-reply/quiet-reply message.
 func (h *MessageHandler) handleRandomMessage(m discord.Message, guildName string, chainId string) {
-	message, err := h.getMessage(chainId)
+	message, err := h.generate(chainId)
 	if err != nil {
 		logger.Errorf("Failed to generate text for random message in '%s': %v", guildName, err)
 		return
 	}
 	if message == "" {
-		// ignore empty
 		return
 	}
 	if utils.RatedChoice(10) /* 10% */ {
@@ -140,9 +147,9 @@ func (h *MessageHandler) handleRandomMessage(m discord.Message, guildName string
 		h.sendMessageCreate(m.ChannelID, guildIDStr(m), sendData, "Failed to send random reply in '%s': %v")
 		return
 	}
-	if _, err = h.Client.Rest.CreateMessage(m.ChannelID, discord.MessageCreate{
-		Content: message,
-	}); err != nil {
+	_, err = h.Client.Rest.CreateMessage(m.ChannelID, discord.MessageCreate{Content: message})
+	replySent(guildIDStr(m), err)
+	if err != nil {
 		logger.Errorf("Failed to send random message in '%s': %v", guildName, err)
 	}
 }
@@ -173,11 +180,38 @@ func (h *MessageHandler) handleReaction(m discord.Message) {
 		randEmoji = custom[i-len(data.EmojiUnicodes)]
 	}
 	if err := h.Client.Rest.AddReaction(m.ChannelID, m.ID, randEmoji); err != nil {
+		metrics.Inc(metrics.ReactionError)
 		logger.Errorf("Failed to add reaction: %v", err)
+	} else {
+		metrics.Inc(metrics.ReactionSent)
 	}
 }
 
 // --------------------- Helpers ---------------------------
+
+// generate is getMessage counting its outcome and generation time; the
+// caller counts the send.
+func (h *MessageHandler) generate(chainId string) (string, error) {
+	start := time.Now()
+	message, err := h.getMessage(chainId)
+	metrics.Since(metrics.LatGen, start)
+	switch {
+	case err != nil:
+		metrics.Inc(metrics.ReplyGenError)
+	case message == "":
+		metrics.Inc(metrics.ReplyEmpty)
+	}
+	return message, err
+}
+
+func replySent(guildID string, err error) {
+	if err != nil {
+		metrics.Inc(metrics.ReplySendError)
+		return
+	}
+	metrics.Inc(metrics.ReplySent)
+	metrics.GuildInc(guildID, metrics.GuildReplies)
+}
 
 func guildIDStr(m discord.Message) string {
 	if m.GuildID == nil {
@@ -194,9 +228,10 @@ func (h *MessageHandler) sendMessageCreate(channelID snowflake.ID, guildLabel st
 			plain := discord.MessageCreate{Content: msg.Content}
 			_, err = h.Client.Rest.CreateMessage(channelID, plain)
 		}
-		if err != nil {
-			logger.Errorf(errTemplate, guildLabel, err)
-		}
+	}
+	replySent(guildLabel, err)
+	if err != nil {
+		logger.Errorf(errTemplate, guildLabel, err)
 	}
 }
 

@@ -1,0 +1,22 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import MetricsControls from "../../components/MetricsControls";
+import { CommandsChart, LatencyChart, MessagesChart, ReactionsChart, RepliesChart, TrainChart } from "../../components/MetricsCharts";
+import GuildEventsChart from "../../components/GuildEventsChart";
+import TopGuilds from "../../components/TopGuilds";
+---
+
+<Layout title="Analytics">
+  <h1 class="mb-4">Analytics</h1>
+  <MetricsControls client:only="preact" />
+  <div class="grid gap-x-4 lg:grid-cols-2">
+    <MessagesChart client:only="preact" />
+    <RepliesChart client:only="preact" />
+    <ReactionsChart client:only="preact" />
+    <LatencyChart client:only="preact" />
+    <CommandsChart client:only="preact" />
+    <TrainChart client:only="preact" />
+  </div>
+  <GuildEventsChart client:only="preact" />
+  <TopGuilds client:only="preact" />
+</Layout>

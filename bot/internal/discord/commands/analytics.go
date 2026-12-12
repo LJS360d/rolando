@@ -14,12 +14,12 @@ import (
 )
 
 // implementation of /analytics command
-func (h *SlashCommandsHandler) analyticsCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) analyticsCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	if err := i.DeferCreateMessage(false); err != nil {
-		logger.Errorf("Failed to defer interaction response: %v", err)
-		return
+		return err
 	}
 	go h.analytics(s, i)
+	return nil
 }
 
 func (h *SlashCommandsHandler) analytics(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {

@@ -23,11 +23,10 @@ import (
 )
 
 // implementation of /vc join command
-func (h *SlashCommandsHandler) vcJoinCommand(client *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) vcJoinCommand(client *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	err := i.DeferCreateMessage(true)
 	if err != nil {
-		logger.Errorf("Failed to defer interaction response: %v", err)
-		return
+		return err
 	}
 
 	guildID := *i.GuildID()
@@ -38,10 +37,7 @@ func (h *SlashCommandsHandler) vcJoinCommand(client *bot.Client, i *events.Appli
 	if !ok || voiceState.ChannelID == nil {
 		content := "You must be in a voice channel to use this command."
 		_, err := client.Rest.UpdateInteractionResponse(client.ApplicationID, i.Token(), discord.NewMessageUpdate().WithContent(content))
-		if err != nil {
-			logger.Errorf("Failed to update interaction response: %v", err)
-		}
-		return
+		return err
 	}
 
 	go func() {
@@ -107,7 +103,7 @@ func (h *SlashCommandsHandler) vcJoinCommand(client *bot.Client, i *events.Appli
 		// step 5: start listening in the vc
 		listenVc(h, i, sess, vcCtx, *voiceState.ChannelID, channelName, chainDoc)
 	}()
-
+	return nil
 }
 
 func countVCUsers(h *SlashCommandsHandler, guildID snowflake.ID, channelID snowflake.ID) int {

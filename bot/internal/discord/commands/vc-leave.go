@@ -13,28 +13,23 @@ import (
 )
 
 // implementation of /vc leave command
-func (h *SlashCommandsHandler) vcLeaveCommand(client *bot.Client, event *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) vcLeaveCommand(client *bot.Client, event *events.ApplicationCommandInteractionCreate) error {
 	ctx := context.Background()
 	guildID := *event.GuildID()
 
 	// Current would wait out a join in progress, and the join needs this
 	// read loop to finish
 	if !helpers.InVoice(guildID) {
-		err := event.CreateMessage(discord.NewMessageCreate().
+		return event.CreateMessage(discord.NewMessageCreate().
 			WithContent("I am not connected to a voice channel.").
 			WithEphemeral(true))
-		if err != nil {
-			logger.Errorf("Failed to send interaction response: %v", err)
-		}
-		return
 	}
 
 	err := event.CreateMessage(discord.NewMessageCreate().
 		WithContent("I am leaving the voice channel").
 		WithEphemeral(true))
 	if err != nil {
-		logger.Errorf("Failed to send interaction response: %v", err)
-		return
+		return err
 	}
 
 	// the goodbye plays for up to 5s; keep it off the shard read loop
@@ -63,4 +58,5 @@ func (h *SlashCommandsHandler) vcLeaveCommand(client *bot.Client, event *events.
 			logger.Infof("Spoke Bye Bye message in vc, leaving...")
 		}
 	}()
+	return nil
 }

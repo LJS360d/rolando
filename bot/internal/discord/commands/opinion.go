@@ -11,7 +11,7 @@ import (
 )
 
 // implementation of /opinion command
-func (h *SlashCommandsHandler) opinionCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) opinionCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	options := i.SlashCommandInteractionData().Options
 	var about string
 	for _, option := range options {
@@ -22,19 +22,17 @@ func (h *SlashCommandsHandler) opinionCommand(s *bot.Client, i *events.Applicati
 	}
 
 	if about == "" {
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "You must provide a word as the seed.",
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
 	}
 
 	if err := i.DeferCreateMessage(false); err != nil {
-		logger.Errorf("Failed to defer interaction response: %v", err)
-		return
+		return err
 	}
 	// building a cold chain can take seconds; keep it off the shard read loop
 	go func() {
@@ -49,4 +47,5 @@ func (h *SlashCommandsHandler) opinionCommand(s *bot.Client, i *events.Applicati
 			logger.Errorf("Failed to update interaction response: %v", err)
 		}
 	}()
+	return nil
 }

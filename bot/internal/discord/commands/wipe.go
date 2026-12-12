@@ -11,7 +11,7 @@ import (
 )
 
 // implementation of /wipe command
-func (h *SlashCommandsHandler) wipeCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) wipeCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	options := i.SlashCommandInteractionData().Options
 	var data string
 	for _, option := range options {
@@ -22,19 +22,17 @@ func (h *SlashCommandsHandler) wipeCommand(s *bot.Client, i *events.ApplicationC
 	}
 
 	if data == "" {
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "You must provide the data to be erased.",
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
 	}
 
 	if err := i.DeferCreateMessage(false); err != nil {
-		logger.Errorf("Failed to defer interaction response: %v", err)
-		return
+		return err
 	}
 	go func() {
 		content := fmt.Sprintf("Deleted `%s`", data)
@@ -51,4 +49,5 @@ func (h *SlashCommandsHandler) wipeCommand(s *bot.Client, i *events.ApplicationC
 			logger.Errorf("Failed to update interaction response: %v", err)
 		}
 	}()
+	return nil
 }

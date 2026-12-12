@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/disgoorg/disgo/bot"
@@ -10,7 +11,7 @@ import (
 )
 
 // implementation of /vc joinrate command
-func (h *SlashCommandsHandler) vcJoinRateCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) vcJoinRateCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	ctx := context.Background()
 	options := i.SlashCommandInteractionData().Options
 	var rate *int
@@ -31,22 +32,21 @@ func (h *SlashCommandsHandler) vcJoinRateCommand(s *bot.Client, i *events.Applic
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
+		return fmt.Errorf("get chain config: %w", err)
 	}
 	var ratePercent float64
 	if rate != nil && *rate < 0 {
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "The VC join rate cannot be negative.",
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
 	}
 	if rate != nil {
 		if !h.checkAdmin(i, "You are not authorized to change the VC join rate.") {
-			return
+			return nil
 		}
 		if _, err := h.ChainsService.UpdateChainMeta(ctx, chainDoc.ID, map[string]interface{}{"vc_join_rate": *rate}); err != nil {
 			s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
@@ -56,20 +56,19 @@ func (h *SlashCommandsHandler) vcJoinRateCommand(s *bot.Client, i *events.Applic
 					Flags:   discord.MessageFlagEphemeral,
 				},
 			})
-			return
+			return fmt.Errorf("update chain meta: %w", err)
 		}
 		if *rate == 0 {
 			ratePercent = 0
 		} else {
 			ratePercent = float64(1 / float64(*rate) * 100)
 		}
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "Set VC join rate to `" + strconv.Itoa(*rate) + "` (" + strconv.FormatFloat(ratePercent, 'f', 2, 64) + "%)",
 			},
 		})
-		return
 	}
 
 	if chainDoc.VcJoinRate == 0 {
@@ -77,7 +76,7 @@ func (h *SlashCommandsHandler) vcJoinRateCommand(s *bot.Client, i *events.Applic
 	} else {
 		ratePercent = float64(1 / float64(chainDoc.VcJoinRate) * 100)
 	}
-	s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+	return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 		Type: discord.InteractionResponseTypeCreateMessage,
 		Data: discord.MessageCreate{
 			Content: "Current VC join rate is `" + strconv.Itoa(chainDoc.VcJoinRate) + "` (" + strconv.FormatFloat(ratePercent, 'f', 2, 64) + "%)",

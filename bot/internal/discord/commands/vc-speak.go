@@ -15,26 +15,21 @@ import (
 )
 
 // implementation of /vc speak command
-func (h *SlashCommandsHandler) vcSpeakCommand(client *bot.Client, event *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) vcSpeakCommand(client *bot.Client, event *events.ApplicationCommandInteractionCreate) error {
 	guildID := *event.GuildID()
 	userID := event.User().ID
 
 	// step 1: get the user's voice state
 	voiceState, ok := h.Client.Caches.VoiceState(guildID, userID)
 	if !ok || voiceState.ChannelID == nil {
-		err := event.CreateMessage(discord.NewMessageCreate().
+		return event.CreateMessage(discord.NewMessageCreate().
 			WithContent("You must be in a voice channel to use this command.").
 			WithEphemeral(true))
-		if err != nil {
-			logger.Errorf("Failed to send interaction response: %v", err)
-		}
-		return
 	}
 
 	err := event.DeferCreateMessage(false)
 	if err != nil {
-		logger.Errorf("Failed to defer interaction response: %v", err)
-		return
+		return err
 	}
 
 	channelID := *voiceState.ChannelID
@@ -90,4 +85,5 @@ func (h *SlashCommandsHandler) vcSpeakCommand(client *bot.Client, event *events.
 			}
 		}
 	}()
+	return nil
 }

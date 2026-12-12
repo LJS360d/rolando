@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"rolando/internal/config"
 	"rolando/internal/logger"
+	"rolando/internal/metrics"
 	"runtime/debug"
 	"runtime/pprof"
 	"strconv"
@@ -111,6 +112,16 @@ func main() {
 		close(managerDone)
 	}()
 
+	if err := metrics.Open(config.DataDir); err != nil {
+		logger.Fatalf("error opening metrics: %v", err)
+	}
+	metricsCtx, stopMetrics := context.WithCancel(context.Background())
+	metricsDone := make(chan struct{})
+	go func() {
+		metrics.Run(metricsCtx)
+		close(metricsDone)
+	}()
+
 	chainsService := services.NewChainsService(client, manager)
 	dataFetchService := services.NewDataFetchService(client, chainsService)
 	jackboxService := services.NewJackboxService(client, chainsService)
@@ -154,7 +165,7 @@ func main() {
 	logger.Infof("Shutting down gracefully")
 	done := make(chan struct{})
 	go func() {
-		shutdown(client, stopManager, managerDone)
+		shutdown(client, stopManager, managerDone, stopMetrics, metricsDone)
 		close(done)
 	}()
 	select {
@@ -165,12 +176,16 @@ func main() {
 	}
 }
 
-func shutdown(client *bot.Client, stopManager context.CancelFunc, managerDone <-chan struct{}) {
+func shutdown(client *bot.Client, stopManager context.CancelFunc, managerDone <-chan struct{}, stopMetrics context.CancelFunc, metricsDone <-chan struct{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	step("closing voice", func() { client.VoiceManager.Close(ctx) })
 	step("closing shard manager", func() { client.ShardManager.Close(ctx) })
 	step("closing rest", func() { client.Rest.Close(ctx) })
+	step("flushing metrics", func() {
+		stopMetrics()
+		<-metricsDone
+	})
 	step("flushing guilds", func() {
 		stopManager()
 		<-managerDone

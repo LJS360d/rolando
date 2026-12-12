@@ -259,7 +259,11 @@ func (g *Guild) replay(c *chain.Chain, cfg *Config) error {
 
 // AddMessages persists messages and their media, then trains the chain if
 // it is loaded. An unloaded chain picks them up on its next load.
-func (g *Guild) AddMessages(texts []string) error {
+func (g *Guild) AddMessages(texts []string) error { return g.AddMessagesNotify(texts, nil) }
+
+// AddMessagesNotify is AddMessages calling committed (if set) once the rows
+// are stored, before training.
+func (g *Guild) AddMessagesNotify(texts []string, committed func()) error {
 	if len(texts) == 0 {
 		return nil
 	}
@@ -292,6 +296,9 @@ func (g *Guild) AddMessages(texts []string) error {
 		return err
 	}
 	g.msgCount += int64(len(rows))
+	if committed != nil {
+		committed()
+	}
 	if c := g.loaded(); c != nil {
 		c.Train(texts, rows[len(rows)-1].ID, cfg.MaxSizeBytes(), cfg.MarkovMaxBranches)
 	}

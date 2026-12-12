@@ -12,7 +12,7 @@ import (
 	"github.com/disgoorg/disgo/events"
 )
 
-func (h *SlashCommandsHandler) rhymeCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) rhymeCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	options := i.SlashCommandInteractionData().Options
 	var text string
 	for _, option := range options {
@@ -24,21 +24,20 @@ func (h *SlashCommandsHandler) rhymeCommand(s *bot.Client, i *events.Application
 
 	fields := strings.Fields(text)
 	if len(fields) == 0 {
-		s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+		return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.MessageCreate{
 				Content: "You must provide a word to rhyme with.",
 				Flags:   discord.MessageFlagEphemeral,
 			},
 		})
-		return
 	}
 
 	if err := i.DeferCreateMessage(false); err != nil {
-		logger.Errorf("Failed to defer interaction response: %v", err)
-		return
+		return err
 	}
 	go h.rhyme(s, i, fields[len(fields)-1])
+	return nil
 }
 
 func (h *SlashCommandsHandler) rhyme(s *bot.Client, i *events.ApplicationCommandInteractionCreate, rhymeWord string) {

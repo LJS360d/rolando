@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"rolando/internal/config"
-	"rolando/internal/logger"
 	"slices"
 	"time"
 
@@ -14,14 +13,13 @@ import (
 )
 
 // implementation of /train command
-func (h *SlashCommandsHandler) trainCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+func (h *SlashCommandsHandler) trainCommand(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 	ctx := context.Background()
 	guildID := i.GuildID().String()
 
 	chainDoc, err := h.ChainsService.GetChainConf(ctx, guildID)
 	if err != nil {
-		logger.Errorf("Failed to fetch chain document for guild %s: %v", guildID, err)
-		return
+		return fmt.Errorf("get chain config for guild %s: %w", guildID, err)
 	}
 	const cooldown = 30 * time.Minute
 
@@ -40,7 +38,7 @@ func (h *SlashCommandsHandler) trainCommand(s *bot.Client, i *events.Application
 			remainingStr := fmt.Sprintf("%02d:%02d", int(remainingTime.Minutes()), int(remainingTime.Seconds())%60)
 
 			// Send the cooldown message
-			s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
+			return s.Rest.CreateInteractionResponse(i.ID(), i.Token(), discord.InteractionResponse{
 				Type: discord.InteractionResponseTypeCreateMessage,
 				Data: discord.MessageCreate{
 					Content: "Message fetching was last performed on **" + chainDoc.TrainedAt.Format("02/01/2006 15:04:05") + "**." +
@@ -48,7 +46,6 @@ func (h *SlashCommandsHandler) trainCommand(s *bot.Client, i *events.Application
 					Flags: discord.MessageFlagEphemeral,
 				},
 			})
-			return
 		}
 		// Re-train Prompt (Cooldown passed)
 
@@ -67,9 +64,9 @@ This command can only be performed every **30 minutes**. Are you sure?`
 			Type: discord.InteractionResponseTypeCreateMessage,
 			Data: discord.NewMessageCreate().WithContent(cnt).AddActionRow(confirmRetrainButton).WithEphemeral(true),
 		}); err != nil {
-			logger.Errorf("Failed to send re-train reply to /train command: %v", err)
+			return fmt.Errorf("send re-train reply: %w", err)
 		}
-		return
+		return nil
 	}
 
 	// Create buttons for confirmation and cancellation
@@ -87,6 +84,7 @@ This command can only be performed every **30 minutes**. Are you sure?`
 		Type: discord.InteractionResponseTypeCreateMessage,
 		Data: discord.NewMessageCreate().WithContent(cnt).AddActionRow(confirmButton).WithEphemeral(true),
 	}); err != nil {
-		logger.Errorf("Failed to send reply to /train command: %v", err)
+		return fmt.Errorf("send train reply: %w", err)
 	}
+	return nil
 }

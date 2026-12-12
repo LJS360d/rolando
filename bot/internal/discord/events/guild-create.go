@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"rolando/internal/logger"
+	"rolando/internal/metrics"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
@@ -12,6 +13,7 @@ import (
 // handler for GuildJoin event
 func (h *EventsHandler) onGuildCreate(e *events.GuildJoin) {
 	logger.Infof("Joined guild %s", e.Guild.Name)
+	metrics.GuildJoined(e.Guild.ID.String(), e.Guild.Name)
 	_, err := h.ChainsService.CreateChain(context.Background(), e.Guild.ID.String(), e.Guild.Name)
 	if err != nil {
 		logger.Errorf("Error creating chain: %s", err)

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"fmt"
 	"rolando/internal/config"
 	"rolando/internal/logger"
 	"strings"
@@ -14,11 +15,11 @@ import (
 )
 
 func (h *SlashCommandsHandler) withAdminPermission(cb SlashCommandHandler, msg ...string) SlashCommandHandler {
-	return func(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+	return func(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 		if !h.checkAdmin(i, msg...) {
-			return
+			return nil
 		}
-		cb(s, i)
+		return cb(s, i)
 	}
 }
 
@@ -51,7 +52,7 @@ func (h *SlashCommandsHandler) checkAdmin(i *events.ApplicationCommandInteractio
 }
 
 func (h *SlashCommandsHandler) withGuildSubscription(skuId snowflake.ID, cb SlashCommandHandler) SlashCommandHandler {
-	return func(s *bot.Client, i *events.ApplicationCommandInteractionCreate) {
+	return func(s *bot.Client, i *events.ApplicationCommandInteractionCreate) error {
 		canUse := h.guildSubscriptionCheck(s, i, skuId)
 		if !canUse {
 			logger.Warnf("Guild %s is not subscribed to SKU %s", i.GuildID().String(), skuId)
@@ -70,11 +71,11 @@ func (h *SlashCommandsHandler) withGuildSubscription(skuId snowflake.ID, cb Slas
 				}),
 			})
 			if err != nil {
-				logger.Errorf("Failed to send paywall check premium button response: %v", err)
+				return fmt.Errorf("send paywall response: %w", err)
 			}
-			return
+			return nil
 		}
-		cb(s, i)
+		return cb(s, i)
 	}
 }
 

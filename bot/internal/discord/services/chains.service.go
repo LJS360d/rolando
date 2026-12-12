@@ -11,6 +11,7 @@ import (
 	"rolando/internal/chain"
 	"rolando/internal/guilds"
 	"rolando/internal/logger"
+	"rolando/internal/metrics"
 	"rolando/internal/utils"
 
 	"github.com/disgoorg/disgo/bot"
@@ -69,11 +70,18 @@ func (cs *ChainsService) WithChain(id string, fn func(*chain.Chain)) error {
 
 // StartFetch marks a guild as fetching its history; false if it already is.
 func (cs *ChainsService) StartFetch(id string) bool {
-	_, busy := cs.fetching.LoadOrStore(id, struct{}{})
-	return !busy
+	if _, busy := cs.fetching.LoadOrStore(id, struct{}{}); busy {
+		return false
+	}
+	metrics.TrainStarted()
+	return true
 }
 
-func (cs *ChainsService) EndFetch(id string) { cs.fetching.Delete(id) }
+func (cs *ChainsService) EndFetch(id string) {
+	if _, ok := cs.fetching.LoadAndDelete(id); ok {
+		metrics.TrainEnded()
+	}
+}
 
 // "fetching", "empty", "loaded", "unloaded"
 func (cs *ChainsService) State(id string) string {
@@ -103,6 +111,11 @@ func (cs *ChainsService) Unload(id string) error {
 
 func (cs *ChainsService) UpdateChainState(_ context.Context, id string, texts []string) error {
 	return cs.Guilds.Use(id, func(g *guilds.Guild) error { return g.AddMessages(texts) })
+}
+
+// StoreMessages is UpdateChainState calling committed once the rows are in guild.db.
+func (cs *ChainsService) StoreMessages(id string, texts []string, committed func()) error {
+	return cs.Guilds.Use(id, func(g *guilds.Guild) error { return g.AddMessagesNotify(texts, committed) })
 }
 
 // DeleteTextData removes a message from storage and the chain, then
