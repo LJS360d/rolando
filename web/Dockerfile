@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:26.13.1-alpine AS build
+FROM node:26.15.0-alpine AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
@@ -11,7 +11,7 @@ ENV SITE_URL=http://site.invalid \
     COMMUNITY_INVITE_URL=__COMMUNITY_INVITE_URL__
 RUN pnpm run build
 
-FROM nginx:1.31.10-alpine
+FROM nginx:1.31.11-alpine
 ENV API_URL=http://rolando-0:8080 \
     SITE_URL=http://localhost
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
