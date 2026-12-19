@@ -129,10 +129,14 @@ jobs:
         with:
           context: bot
           push: false
+          load: true
+          tags: rolando:ci
           cache-from: |
             type=gha,scope=bot
             type=registry,ref=${{ steps.img.outputs.ref }}:buildcache
           cache-to: type=gha,scope=bot,mode=max
+      - name: Smoke test
+        run: docker run --rm -e RUN_HTTP_SERVER=false rolando:ci healthcheck
 
   image-web:
     needs: changes
