@@ -9,7 +9,10 @@
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths", "pnpmDedupe"],
   "vulnerabilityAlerts": {
     "schedule": ["at any time"],
-    "labels": ["security"]
+    "labels": ["security"],
+    "automerge": true,
+    "automergeType": "branch",
+    "minimumReleaseAge": null
   },
   "customManagers": [
     {
@@ -86,6 +89,14 @@
       "description": "pnpm is pinned in both web/mise.toml and web/package.json packageManager (the Dockerfile installs that one); bump them in one PR. matchDepNames: mise's pnpm has a different packageName",
       "matchDepNames": ["pnpm"],
       "groupName": "pnpm"
+    },
+    {
+      "description": "Automerge non-major updates once CI is green on the renovate/** branch (no PR); a failing check opens a regular PR. Discord stack always gets human review",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "matchPackageNames": ["!github.com/disgoorg/**", "!discord/libdave"],
+      "automerge": true,
+      "automergeType": "branch",
+      "minimumReleaseAge": "1 day"
     }
   ]
 }

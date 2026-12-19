@@ -41,6 +41,8 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=registry,ref=${{ steps.meta.outputs.img }}:buildcache
+          cache-from: |
+            type=registry,ref=${{ steps.meta.outputs.img }}:buildcache
+            type=gha,scope=${{ matrix.context }}
           cache-to: type=registry,ref=${{ steps.meta.outputs.img }}:buildcache,mode=max
           push: true
