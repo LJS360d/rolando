@@ -13,7 +13,7 @@
     "@formkit/auto-animate": "^0.11.0",
     "@preact/signals": "^2.12.0",
     "@tailwindcss/vite": "^4.3.5",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "flatpickr": "^4.6.13",
     "preact": "^11.3.0",
     "tailwindcss": "^4.3.5",
